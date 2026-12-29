@@ -147,6 +147,21 @@ details.sub[open] summary::before{content:'▾ '}
 .det{margin-top:10px;border-top:1px solid var(--brd);padding-top:6px}
 .tot{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:12px}
 .sgn{display:flex;gap:6px}
+.fil{background:var(--s1);border:1px solid var(--brd);border-radius:14px;padding:12px;margin-bottom:12px}
+.fil .grid{margin-bottom:8px}
+.fil .grid:last-child{margin-bottom:0}
+.fsum{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mid);margin:0 0 12px;padding:10px 12px;border:1px dashed var(--brd);border-radius:10px}
+.fsum b{color:var(--txt)}
+.frow{display:block;width:100%;text-align:left;background:none;border:none;border-top:1px solid var(--brd);padding:10px 2px}
+.frow:first-child{border-top:none}
+.frow .r1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.frow .r1 b{font-size:14px}
+.frow .r1 .n{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--txt)}
+.frow .r2{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-family:var(--mono);font-size:11px;color:var(--dim)}
+.frow .r2 .ok{color:var(--green)}
+.frow .r2 .pr{margin-left:auto;color:var(--txt)}
+.frow .r2 .pr.parc{color:var(--amber)}
+.fopen{margin:4px 0 10px}
 .sgn .pm{flex:none;width:44px;min-height:42px;border:1px solid var(--brd);background:var(--s3);border-radius:8px;color:var(--teal);font-weight:700;font-size:17px}
 input.ng{color:var(--amber);border-color:rgba(245,158,11,.55)}
 .preco{margin-top:12px;border:1px solid var(--brd);border-radius:10px;background:var(--s2);padding:10px 12px}
@@ -310,10 +325,12 @@ function tela(p, cx) {
   while (!L[m]) { m++; if (m > 12) { m = 1; y++; } }
   return PROD[p].bolsa + L[m] + (y % 10);
 }
-function cxLista(semPassado) {
-  const d = new Date(), out = [];
-  for (let i = semPassado ? 0 : -6; i <= 18; i++) { const x = new Date(d.getFullYear(), d.getMonth() + i, 1); out.push(MESES[x.getMonth()] + '/' + String(x.getFullYear()).slice(-2)); }
-  if (!semPassado) S.db.frames.concat(S.db.lancamentos).forEach(o => { if (o.CAIXINHA && !out.includes(o.CAIXINHA)) out.push(o.CAIXINHA); });
+// meses disponíveis: de JAN/26 até 18 meses à frente (+ qualquer mês que já exista nos dados)
+const CX_INICIO = new Date(2026, 0, 1);
+function cxLista() {
+  const d = new Date(), out = [], fim = new Date(d.getFullYear(), d.getMonth() + 18, 1);
+  for (let x = new Date(CX_INICIO); x <= fim; x = new Date(x.getFullYear(), x.getMonth() + 1, 1)) out.push(MESES[x.getMonth()] + '/' + String(x.getFullYear()).slice(-2));
+  S.db.frames.concat(S.db.lancamentos).forEach(o => { if (o.CAIXINHA && !out.includes(o.CAIXINHA)) out.push(o.CAIXINHA); });
   return out.sort((a, b) => cxKey(a) - cxKey(b));
 }
 
@@ -322,7 +339,8 @@ const VAZIO = () => ({ clientes: [], frames: [], lancamentos: [], posicao: [], c
 const S = {
   url: lsGet('crushURL', ''), online: false, db: VAZIO(),
   op: null, seg: {}, cur: {}, pre: null,
-  posProd: 'TODOS', frProd: 'TODOS', histTipo: 'TODOS', histAberto: {},
+  posProd: 'TODOS', histTipo: 'TODOS', histAberto: {}, frAberto: {},
+  ff: Object.assign({ prod: 'TODOS', cli: '', de: '', ate: '', sit: 'TODOS', q: '', ord: 'MES', compacto: false }, lsGet('crushFF', {})),
   cliEdit: null, cliTipos: [], cadFiltro: 'TODOS', voltar: null, voltarFX: null, editFrame: null
 };
 function segPadrao(prod) { return { prod: prod || 'OLEO', comps: [], hedge: 'NAO', dir: 'COMPRA', perna: 'CBOT', modal: 'CIF', hl: [], meses: [] }; }
@@ -645,7 +663,7 @@ function formHTML() {
     } else {
       h += G(2, data, prodSeg);
       h += G(2, cliSel('cli', 'FRAME_' + p, 'Cliente'), F('Volume por mês (t)', I('vol', 'ex.: 3.000')));
-      h += F('Meses de entrega (toque para marcar vários)', `<div class="chips mchips">${cxLista(true).map(cx => `<button type="button" class="chip ${s.meses.includes(cx) ? 'on' : ''}" onclick="togMes('${cx}')">${cx}</button>`).join('')}</div>`);
+      h += F('Meses de entrega (toque para marcar vários)', `<div class="chips mchips">${cxLista().map(cx => `<button type="button" class="chip ${s.meses.includes(cx) ? 'on' : ''}" onclick="togMes('${cx}')">${cx}</button>`).join('')}</div>`);
       h += '<div style="height:12px"></div>';
       if (s.meses.length > 1) h += `<div class="sub"><div class="subh"><b>Volume de cada mês</b><span class="muted">vazio = volume por mês</span></div><div class="grid g4">${s.meses.map(cx => F(cx + ' (t)', I('fv_' + idCx(cx)))).join('')}</div></div>`;
       h += termos(s.meses.length > 1);
@@ -988,26 +1006,86 @@ function renderPos() {
 }
 
 /* ===================== FRAMES ===================== */
+function setFF(k, val, tudo) {
+  S.ff[k] = val; lsSet('crushFF', S.ff);
+  if (tudo) renderFrames(); else renderFramesLista();
+}
+function limparFF() { S.ff = { prod: 'TODOS', cli: '', de: '', ate: '', sit: 'TODOS', q: '', ord: 'MES', compacto: S.ff.compacto }; lsSet('crushFF', S.ff); renderFrames(); }
+function togFr(id) { S.frAberto[id] = !S.frAberto[id]; renderFramesLista(); }
 function renderFrames() {
-  const fp = S.frProd;
+  const ff = S.ff;
+  const opt = (lista, val, ph) => `<option value="">${ph}</option>` + lista.map(x => `<option value="${esc(x)}" ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const clis = [...new Set(S.db.frames.filter(f => ff.prod === 'TODOS' || f.PRODUTO === ff.prod).map(f => f.CLIENTE))].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
+  const meses = cxLista();
+  const selF = (k, html) => `<select onchange="setFF('${k}',this.value)">${html}</select>`;
   let h = `<div class="bar"><div class="seg sm">` +
-    [['TODOS', 'Todos'], ['OLEO', 'Óleo'], ['FARELO', 'Farelo']].map(([k, l]) => `<button class="sg ${fp === k ? 'on' : ''}" onclick="S.frProd='${k}';renderFrames()">${l}</button>`).join('') +
+    [['TODOS', 'Todos'], ['OLEO', 'Óleo'], ['FARELO', 'Farelo']].map(([k, l]) => `<button class="sg ${ff.prod === k ? 'on' : ''}" onclick="setFF('prod','${k}',true)">${l}</button>`).join('') +
     `</div><span class="grow"></span><button class="btn pri sm" style="flex:none;white-space:nowrap" onclick="novoFrame()">＋ NOVO FRAME</button></div>`;
-  const lista = S.db.frames.filter(f => fp === 'TODOS' || f.PRODUTO === fp).sort((a, b) => cxKey(a.CAIXINHA) - cxKey(b.CAIXINHA) || String(a.CLIENTE).localeCompare(String(b.CLIENTE)));
-  if (!lista.length) { $('frmBox').innerHTML = h + '<div class="empty">Nenhum frame cadastrado.</div>'; return; }
-  lista.forEach(f => {
-    const sal = frameSaldo(f), vol = num(f.VOLUME_T), cheio = COMPS.every(c => sal[c].saldo <= 0.01);
-    const p = PROD[f.PRODUTO] ? f.PRODUTO : 'OLEO', cob = frameCoberto(f), pcS = vol ? Math.min(100, cob / vol * 100) : 0;
-    const bar = (lab, pc, txt, extra = '') => `<div class="prow"><span>${lab}</span><div class="pbar ${extra}"><i class="${pc >= 99.9 ? 'full' : ''}" style="width:${pc}%"></i></div><div class="ptx">${txt}</div></div>`;
-    h += `<div class="card"><div class="ch"><b>${esc(f.CLIENTE)}</b><span class="tag ${p === 'OLEO' ? 't' : 'a'}">${PROD[p].nome}</span><span class="tag">${esc(f.CAIXINHA)}</span>${cheio ? '<span class="tag g">FIXADO</span>' : ''}<span class="idt r">${esc(f.ID)}</span></div>` +
-      `<div class="meta">${fmt(vol)} t${f.CONTRATO ? ' · ' + esc(f.CONTRATO) : ''}<br>Fobbings ${fmtP(num(f.FOBBINGS_USD_T))} US$/t · fee ${fmtP(num(f.FEE_RS_T))} R$/t · juros ${fmtP(num(f.JUROS_PCT))}%${num(f.PRAZO_DIAS) ? ' (' + fmt(num(f.PRAZO_DIAS)) + ' d)' : ''} · ICMS ${fmtP(num(f.ICMS_PCT))}%</div><div class="prog">` +
-      COMPS.map(c => { const x = sal[c], pc = vol ? Math.min(100, x.fix / vol * 100) : 0;
-        return bar(COMP_NOME[c], pc, `${x.fix ? fmt(x.fix) + ' t @ ' + fmtP(x.pm) + ' · ' : ''}falta ${fmt(Math.max(0, x.saldo))} t`); }).join('') +
-      bar('Soja', pcS, `coberto ${fmt(cob)} t · sem soja ${fmt(Math.max(0, vol - cob))} t`, 'sj') +
-      `</div>` + precoHTML(f) +
-      `<div class="acts" style="margin-top:12px"><button class="btn pri sm" onclick="fixarFrame('${escA(f.ID)}')">✅ FIXAR</button><button class="btn ghost sm" onclick="editarFrame('${escA(f.ID)}')">✏️ Editar</button><button class="btn dng sm" onclick="excluirReg('FRAMES','${escA(f.ID)}')">Excluir</button></div></div>`;
+  h += `<div class="fil">` +
+    G(4, F('Cliente', selF('cli', opt(clis, ff.cli, 'Todos'))),
+      F('Mês de', selF('de', opt(meses, ff.de, 'Início'))),
+      F('Mês até', selF('ate', opt(meses, ff.ate, 'Fim'))),
+      F('Situação', selF('sit', [['TODOS', 'Todas'], ['ABERTO', 'Falta fixar'], ['FIXADO', '100% fixado'], ['SEMSOJA', 'Sem soja']].map(([k, l]) => `<option value="${k}" ${ff.sit === k ? 'selected' : ''}>${l}</option>`).join('')))) +
+    G(3, F('Buscar', `<input id="ffq" type="text" autocomplete="off" placeholder="cliente, contrato ou FR 0001/26" value="${esc(ff.q)}" oninput="setFF('q',this.value)">`),
+      F('Ordenar por', selF('ord', [['MES', 'Mês'], ['CLIENTE', 'Cliente'], ['AFIXAR', 'Mais a fixar']].map(([k, l]) => `<option value="${k}" ${ff.ord === k ? 'selected' : ''}>${l}</option>`).join(''))),
+      F('Exibição', `<div class="seg sm"><button class="sg ${ff.compacto ? '' : 'on'}" onclick="setFF('compacto',false,true)">Cards</button><button class="sg ${ff.compacto ? 'on' : ''}" onclick="setFF('compacto',true,true)">Compacto</button></div>`)) +
+    `<div style="text-align:right"><a class="lk" onclick="limparFF()">Limpar filtros</a></div></div>`;
+  $('frmBox').innerHTML = h + '<div id="frmLista"></div>';
+  renderFramesLista();
+}
+function framesFiltrados() {
+  const ff = S.ff, q = ff.q.trim().toLowerCase(), de = ff.de ? cxKey(ff.de) : -Infinity, ate = ff.ate ? cxKey(ff.ate) : Infinity;
+  const info = f => { const sal = frameSaldo(f), cob = frameCoberto(f), vol = num(f.VOLUME_T); return { f, sal, cob, vol, semSoja: Math.max(0, vol - cob), cheio: COMPS.every(c => sal[c].saldo <= 0.01), aFix: Math.max(...COMPS.map(c => Math.max(0, sal[c].saldo))) }; };
+  let lista = S.db.frames.filter(f => {
+    if (ff.prod !== 'TODOS' && f.PRODUTO !== ff.prod) return false;
+    if (ff.cli && f.CLIENTE !== ff.cli) return false;
+    const k = cxKey(f.CAIXINHA); if (k < de || k > ate) return false;
+    if (q && ![f.CLIENTE, f.CONTRATO, f.ID, f.CAIXINHA, f.OBS].some(x => String(x || '').toLowerCase().includes(q))) return false;
+    return true;
+  }).map(info);
+  if (ff.sit === 'ABERTO') lista = lista.filter(x => !x.cheio);
+  if (ff.sit === 'FIXADO') lista = lista.filter(x => x.cheio);
+  if (ff.sit === 'SEMSOJA') lista = lista.filter(x => x.semSoja > 0.5);
+  const porMes = (a, b) => cxKey(a.f.CAIXINHA) - cxKey(b.f.CAIXINHA), porCli = (a, b) => String(a.f.CLIENTE).localeCompare(String(b.f.CLIENTE), 'pt-BR');
+  lista.sort(ff.ord === 'CLIENTE' ? (a, b) => porCli(a, b) || porMes(a, b) : ff.ord === 'AFIXAR' ? (a, b) => b.aFix - a.aFix || porMes(a, b) : (a, b) => porMes(a, b) || porCli(a, b));
+  return lista;
+}
+function frameCardHTML(f) {
+  const sal = frameSaldo(f), vol = num(f.VOLUME_T), cheio = COMPS.every(c => sal[c].saldo <= 0.01);
+  const p = PROD[f.PRODUTO] ? f.PRODUTO : 'OLEO', cob = frameCoberto(f), pcS = vol ? Math.min(100, cob / vol * 100) : 0;
+  const bar = (lab, pc, txt, extra = '') => `<div class="prow"><span>${lab}</span><div class="pbar ${extra}"><i class="${pc >= 99.9 ? 'full' : ''}" style="width:${pc}%"></i></div><div class="ptx">${txt}</div></div>`;
+  return `<div class="card"><div class="ch"><b>${esc(f.CLIENTE)}</b><span class="tag ${p === 'OLEO' ? 't' : 'a'}">${PROD[p].nome}</span><span class="tag">${esc(f.CAIXINHA)}</span>${cheio ? '<span class="tag g">FIXADO</span>' : ''}<span class="idt r">${esc(f.ID)}</span></div>` +
+    `<div class="meta">${fmt(vol)} t${f.CONTRATO ? ' · ' + esc(f.CONTRATO) : ''}<br>Fobbings ${fmtP(num(f.FOBBINGS_USD_T))} US$/t · fee ${fmtP(num(f.FEE_RS_T))} R$/t · juros ${fmtP(num(f.JUROS_PCT))}%${num(f.PRAZO_DIAS) ? ' (' + fmt(num(f.PRAZO_DIAS)) + ' d)' : ''} · ICMS ${fmtP(num(f.ICMS_PCT))}%</div><div class="prog">` +
+    COMPS.map(c => { const x = sal[c], pc = vol ? Math.min(100, x.fix / vol * 100) : 0;
+      return bar(COMP_NOME[c], pc, `${x.fix ? fmt(x.fix) + ' t @ ' + fmtP(x.pm) + ' · ' : ''}falta ${fmt(Math.max(0, x.saldo))} t`); }).join('') +
+    bar('Soja', pcS, `coberto ${fmt(cob)} t · sem soja ${fmt(Math.max(0, vol - cob))} t`, 'sj') +
+    `</div>` + precoHTML(f) +
+    `<div class="acts" style="margin-top:12px"><button class="btn pri sm" onclick="fixarFrame('${escA(f.ID)}')">✅ FIXAR</button><button class="btn ghost sm" onclick="editarFrame('${escA(f.ID)}')">✏️ Editar</button><button class="btn dng sm" onclick="excluirReg('FRAMES','${escA(f.ID)}')">Excluir</button></div></div>`;
+}
+function frameLinhaHTML(x) {
+  const f = x.f, p = PROD[f.PRODUTO] ? f.PRODUTO : 'OLEO', vol = x.vol;
+  const pc = c => vol ? Math.min(100, Math.round(x.sal[c].fix / vol * 100)) : 0;
+  const P = precoFrame(f);
+  const preco = P.preco != null ? `<span class="pr ${P.final ? '' : 'parc'}">R$ ${fmt(P.preco, 2)}/t ${P.final ? '✓' : '(parcial)'}</span>` : `<span class="pr parc">preço —</span>`;
+  const aberto = S.frAberto[f.ID];
+  return `<button class="frow" onclick="togFr('${escA(f.ID)}')"><div class="r1"><span>${aberto ? '▾' : '▸'}</span><b>${esc(f.CLIENTE)}</b><span class="tag ${p === 'OLEO' ? 't' : 'a'}">${PROD[p].nome}</span><span class="tag">${esc(f.CAIXINHA)}</span>${x.cheio ? '<span class="tag g">FIXADO</span>' : ''}<span class="n">${fmt(vol)} t</span></div>` +
+    `<div class="r2">${COMPS.map(c => `<span class="${pc(c) >= 100 ? 'ok' : ''}">${COMP_NOME[c]} ${pc(c)}%</span>`).join('')}<span class="${x.semSoja <= 0.5 ? 'ok' : ''}">Soja ${vol ? Math.min(100, Math.round(x.cob / vol * 100)) : 0}%</span>${preco}</div></button>` +
+    (aberto ? `<div class="fopen">${frameCardHTML(f)}</div>` : '');
+}
+function renderFramesLista() {
+  const el = $('frmLista'); if (!el) return;
+  if (!S.db.frames.length) { el.innerHTML = '<div class="empty">Nenhum frame cadastrado.</div>'; return; }
+  const lista = framesFiltrados();
+  if (!lista.length) { el.innerHTML = '<div class="empty">Nenhum frame com esses filtros. <a class="lk" onclick="limparFF()">Limpar filtros</a></div>'; return; }
+  let sum = '';
+  PRODS.slice().reverse().forEach(p => {
+    const xs = lista.filter(x => x.f.PRODUTO === p); if (!xs.length) return;
+    const tv = xs.reduce((a, x) => a + x.vol, 0), af = c => xs.reduce((a, x) => a + Math.max(0, x.sal[c].saldo), 0), ss = xs.reduce((a, x) => a + x.semSoja, 0);
+    sum += `<div><b>${PROD[p].nome}:</b> ${xs.length} frame${xs.length > 1 ? 's' : ''} · ${fmt(tv)} t · a fixar CBOT ${fmt(af('CBOT'))} · Prêmio ${fmt(af('PREMIO'))} · Dólar ${fmt(af('DOLAR'))} t · sem soja ${fmt(ss)} t${ss > 0.5 ? ` (≈ ${fmt(ss / rendPad(p))} t de soja)` : ''}</div>`;
   });
-  $('frmBox').innerHTML = h;
+  let h = `<div class="fsum">${sum}</div>`;
+  h += S.ff.compacto ? `<div class="card">${lista.map(frameLinhaHTML).join('')}</div>` : lista.map(x => frameCardHTML(x.f)).join('');
+  el.innerHTML = h;
 }
 
 /* ===================== HISTÓRICO ===================== */
