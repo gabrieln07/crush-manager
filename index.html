@@ -162,6 +162,21 @@ details.sub[open] summary::before{content:'▾ '}
 .frow .r2 .pr{margin-left:auto;color:var(--txt)}
 .frow .r2 .pr.parc{color:var(--amber)}
 .fopen{margin:4px 0 10px}
+.prow.clk{cursor:pointer;border-radius:8px;padding:3px 4px;margin:4px -4px 0}
+.prow.clk:hover,.prow.clk.on{background:var(--s2)}
+.prow.clk>span::before{content:'▸ ';color:var(--teal)}
+.prow.clk.on>span::before{content:'▾ '}
+.hist{border-left:2px solid var(--teal);margin:6px 0 10px 4px;padding:4px 0 4px 10px}
+.hsum{font-size:12px;color:var(--mid);margin-bottom:6px}
+.hsum b{color:var(--txt)}
+.hsum .no{color:var(--amber)}.hsum .ok{color:var(--green)}
+.hit{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;width:100%;text-align:left;background:var(--s2);border:1px solid var(--brd);border-radius:8px;padding:8px 10px;margin-top:6px;font-size:12px;color:var(--mid)}
+.hit.on{border-color:var(--teal)}
+.hit .idt{font-family:var(--mono);font-size:11px;color:var(--teal)}
+.hit .n{font-family:var(--mono);font-size:11px;color:var(--txt)}
+.hit .hg{margin-left:auto;font-size:11px;font-weight:700}
+.hit .hg.ok{color:var(--green)}.hit .hg.no{color:var(--amber)}.hit .hg.mid{color:var(--blue)}
+.hdet{background:var(--bg);border:1px solid var(--brd);border-top:none;border-radius:0 0 8px 8px;padding:8px 10px;margin-top:-4px}
 .sgn .pm{flex:none;width:44px;min-height:42px;border:1px solid var(--brd);background:var(--s3);border-radius:8px;color:var(--teal);font-weight:700;font-size:17px}
 input.ng{color:var(--amber);border-color:rgba(245,158,11,.55)}
 .preco{margin-top:12px;border:1px solid var(--brd);border-radius:10px;background:var(--s2);padding:10px 12px}
@@ -339,7 +354,7 @@ const VAZIO = () => ({ clientes: [], frames: [], lancamentos: [], posicao: [], c
 const S = {
   url: lsGet('crushURL', ''), online: false, db: VAZIO(),
   op: null, seg: {}, cur: {}, pre: null,
-  posProd: 'TODOS', histTipo: 'TODOS', histAberto: {}, frAberto: {},
+  posProd: 'TODOS', histTipo: 'TODOS', histAberto: {}, frAberto: {}, frComp: {}, fxOpen: {}, retFrame: null,
   ff: Object.assign({ prod: 'TODOS', cli: '', de: '', ate: '', sit: 'TODOS', q: '', ord: 'MES', compacto: false }, lsGet('crushFF', {})),
   cliEdit: null, cliTipos: [], cadFiltro: 'TODOS', voltar: null, voltarFX: null, editFrame: null
 };
@@ -497,8 +512,8 @@ function renderLancar() {
       Object.keys(OPS).map(k => `<button class="oc" onclick="escolherOp('${k}')"><span class="ic">${OPS[k].ic}</span><b>${OPS[k].nome}</b><small>${OPS[k].desc}</small></button>`).join('') + '</div>';
   } else { $('opCards').innerHTML = ''; paint(); }
 }
-function escolherOp(op) { S.op = op; S.editFrame = null; S.seg = segPadrao(S.seg.prod); $('opCards').innerHTML = ''; paint(true); window.scrollTo(0, 0); }
-function voltarOp() { const ed = S.editFrame; S.op = null; S.voltarFX = null; S.editFrame = null; renderLancar(); if (ed) showTab('frm'); }
+function escolherOp(op) { S.op = op; S.editFrame = null; S.retFrame = null; S.seg = segPadrao(S.seg.prod); $('opCards').innerHTML = ''; paint(true); window.scrollTo(0, 0); }
+function voltarOp() { const ed = S.editFrame || S.retFrame; S.op = null; S.voltarFX = null; S.editFrame = null; S.retFrame = null; renderLancar(); if (ed) showTab('frm'); }
 function limparForm() { const p = S.seg.prod; S.seg = segPadrao(p); paint(true); }
 function setSeg(k, val) {
   S.seg[k] = val;
@@ -892,6 +907,7 @@ async function gravar() {
   toast('✓ Gravado: ' + (ids.length > 1 ? ids.length + ' frames (' + ids[0] + ' a ' + ids[ids.length - 1] + ')' : ids[0]) + (S.online ? '' : ' (offline)'));
   const prod = S.seg.prod, eraFR = S.op === 'FR', voltarFX = S.voltarFX;
   if (P.registro) { S.editFrame = null; S.op = null; await carregar(); showTab('frm'); return; }
+  if (S.retFrame) { S.retFrame = null; S.op = null; await carregar(); showTab('frm'); return; }
   await carregar();
   if (eraFR && voltarFX) {
     S.voltarFX = null; S.op = 'FX'; S.seg = segPadrao(prod);
@@ -1053,14 +1069,78 @@ function framesFiltrados() {
 function frameCardHTML(f) {
   const sal = frameSaldo(f), vol = num(f.VOLUME_T), cheio = COMPS.every(c => sal[c].saldo <= 0.01);
   const p = PROD[f.PRODUTO] ? f.PRODUTO : 'OLEO', cob = frameCoberto(f), pcS = vol ? Math.min(100, cob / vol * 100) : 0;
-  const bar = (lab, pc, txt, extra = '') => `<div class="prow"><span>${lab}</span><div class="pbar ${extra}"><i class="${pc >= 99.9 ? 'full' : ''}" style="width:${pc}%"></i></div><div class="ptx">${txt}</div></div>`;
+  const aberto = S.frComp[f.ID];
+  const bar = (key, lab, pc, txt, extra = '') => `<div class="prow clk ${aberto === key ? 'on' : ''}" onclick="togFrComp('${escA(f.ID)}','${key}')"><span>${lab}</span><div class="pbar ${extra}"><i class="${pc >= 99.9 ? 'full' : ''}" style="width:${pc}%"></i></div><div class="ptx">${txt}</div></div>` +
+    (aberto === key ? (key === 'SOJA' ? sojaHistHTML(f) : fixHistHTML(f, key)) : '');
   return `<div class="card"><div class="ch"><b>${esc(f.CLIENTE)}</b><span class="tag ${p === 'OLEO' ? 't' : 'a'}">${PROD[p].nome}</span><span class="tag">${esc(f.CAIXINHA)}</span>${cheio ? '<span class="tag g">FIXADO</span>' : ''}<span class="idt r">${esc(f.ID)}</span></div>` +
     `<div class="meta">${fmt(vol)} t${f.CONTRATO ? ' · ' + esc(f.CONTRATO) : ''}<br>Fobbings ${fmtP(num(f.FOBBINGS_USD_T))} US$/t · fee ${fmtP(num(f.FEE_RS_T))} R$/t · juros ${fmtP(num(f.JUROS_PCT))}%${num(f.PRAZO_DIAS) ? ' (' + fmt(num(f.PRAZO_DIAS)) + ' d)' : ''} · ICMS ${fmtP(num(f.ICMS_PCT))}%</div><div class="prog">` +
     COMPS.map(c => { const x = sal[c], pc = vol ? Math.min(100, x.fix / vol * 100) : 0;
-      return bar(COMP_NOME[c], pc, `${x.fix ? fmt(x.fix) + ' t @ ' + fmtP(x.pm) + ' · ' : ''}falta ${fmt(Math.max(0, x.saldo))} t`); }).join('') +
-    bar('Soja', pcS, `coberto ${fmt(cob)} t · sem soja ${fmt(Math.max(0, vol - cob))} t`, 'sj') +
-    `</div>` + precoHTML(f) +
+      return bar(c, COMP_NOME[c], pc, `${x.fix ? fmt(x.fix) + ' t @ ' + fmtP(x.pm) + ' · ' : ''}falta ${fmt(Math.max(0, x.saldo))} t`); }).join('') +
+    bar('SOJA', 'Soja', pcS, `coberto ${fmt(cob)} t · sem soja ${fmt(Math.max(0, vol - cob))} t`, 'sj') +
+    `</div><div class="muted" style="margin-top:4px">Toque em CBOT, Prêmio, Dólar ou Soja para ver o histórico.</div>` + precoHTML(f) +
     `<div class="acts" style="margin-top:12px"><button class="btn pri sm" onclick="fixarFrame('${escA(f.ID)}')">✅ FIXAR</button><button class="btn ghost sm" onclick="editarFrame('${escA(f.ID)}')">✏️ Editar</button><button class="btn dng sm" onclick="excluirReg('FRAMES','${escA(f.ID)}')">Excluir</button></div></div>`;
+}
+function togFrComp(id, key) { S.frComp[id] = S.frComp[id] === key ? null : key; renderFramesLista(); }
+function togFxo(id) { S.fxOpen[id] = !S.fxOpen[id]; renderFramesLista(); }
+// linhas de hedge ligadas a uma operação (as lançadas junto e as lançadas depois em Hedge com vínculo a ela)
+function hedgesDe(opId, comp, prod) {
+  return S.db.posicao.filter(r => r.ORIGEM === 'HEDGE' && (!comp || r.COMPONENTE === comp) && (!prod || r.PRODUTO === prod) &&
+    (r.ID_OP === opId || (r.TIPO === 'HEDGE' && r.VINCULO === opId)));
+}
+// volume protegido: compras de hedge menos vendas (a fixação é uma venda, então o hedge dela é compra)
+const hedgeLiq = (linhas, lado) => linhas.reduce((a, r) => a + (r.LADO === lado ? 1 : -1) * num(r.VOLUME_T), 0);
+const linhaDB = x => linhaHTML(Object.assign({}, x, { CONTRATOS: x.CONTRATOS === '' ? '' : num(x.CONTRATOS), VOLUME_T: num(x.VOLUME_T), PRECO: num(x.PRECO), VALOR_USD: num(x.VALOR_USD) }));
+const origemTxt = r => r.TIPO === 'HEDGE' ? `<div class="muted">↳ lançado depois em ${esc(r.ID_OP)} · ${esc(r.DATA)}${r.TELA ? ' · ' + esc(r.TELA) : ''}${r.PAPER ? ' · ' + esc(r.PAPER) : ''}${r.CONTA ? ' · conta ' + esc(r.CONTA) : ''}</div>` :
+  `<div class="muted">↳ lançado junto${r.TELA ? ' · ' + esc(r.TELA) : ''}${r.PAPER ? ' · ' + esc(r.PAPER) : ''}${r.CONTA ? ' · conta ' + esc(r.CONTA) : ''}</div>`;
+function fixHistHTML(f, c) {
+  const p = PROD[f.PRODUTO] ? f.PRODUTO : 'OLEO';
+  const fix = S.db.posicao.filter(r => r.ID_FRAME === f.ID && r.TIPO === 'FIXACAO' && r.ORIGEM === 'FISICO' && r.COMPONENTE === c);
+  const hFrame = S.db.posicao.filter(r => r.ORIGEM === 'HEDGE' && r.COMPONENTE === c && r.TIPO === 'HEDGE' && r.VINCULO === f.ID);
+  if (!fix.length && !hFrame.length) return `<div class="hist"><div class="hsum">Nenhuma fixação de ${COMP_NOME[c]} ainda.</div><button class="btn pri sm" onclick="fixarFrame('${escA(f.ID)}')">✅ FIXAR</button></div>`;
+  let totFix = 0, totHed = 0, h = '';
+  fix.slice().sort((a, b) => String(a.ID_OP).localeCompare(String(b.ID_OP))).forEach(r => {
+    const id = r.ID_OP, vol = num(r.VOLUME_T), hs = hedgesDe(id, c), hv = Math.max(0, hedgeLiq(hs, 'COMPRA')), falta = Math.max(0, vol - hv);
+    const lanc = S.db.lancamentos.find(l => l.ID === id) || {}, outras = S.db.posicao.filter(x => x.ID_OP === id && x.ORIGEM === 'FISICO' && x.COMPONENTE !== c).map(x => COMP_NOME[x.COMPONENTE]);
+    totFix += vol; totHed += Math.min(vol, hv);
+    const k = id + '|' + c, on = S.fxOpen[k];
+    const st = hv >= vol - 0.5 ? `<span class="hg ok">🛡️ ${fmt(hv)} t</span>` : hv > 0.5 ? `<span class="hg mid">🛡️ ${fmt(hv)} t · falta ${fmt(falta)}</span>` : `<span class="hg no">sem hedge</span>`;
+    h += `<button class="hit ${on ? 'on' : ''}" onclick="togFxo('${escA(k)}')"><span class="idt">${esc(id)}</span><span>${esc(r.DATA || lanc.DATA || '')}</span><span class="n">${fmt(vol)} t @ ${fmtP(num(r.PRECO))}</span>${st}</button>`;
+    if (on) {
+      h += `<div class="hdet">` + (outras.length ? `<div class="muted">Neste lançamento também foi fixado: ${outras.join(', ')}</div>` : '') +
+        (hs.length ? `<div class="resumo">${hs.map(x => linhaDB(x) + origemTxt(x)).join('')}</div>` : `<div class="muted">Nenhum hedge ligado a esta fixação.</div>`) +
+        (lanc.OBS ? `<div class="muted">Obs: ${esc(lanc.OBS)}</div>` : '') +
+        `<div class="acts" style="margin-top:8px;flex-wrap:wrap">` +
+        (falta > 0.5 ? `<button class="btn pri sm" onclick="lancarHedgeFix('${escA(f.ID)}','${c}','${escA(id)}',${r2(falta)})">＋ LANÇAR HEDGE (${fmt(falta)} t)</button>` : '') +
+        `<button class="btn dng sm" onclick="excluirReg('LANCAMENTOS','${escA(id)}')">Excluir ${esc(id)}${outras.length ? ' (com ' + outras.join(', ') + ')' : ''}</button></div></div>`;
+    }
+  });
+  const hfv = Math.max(0, hedgeLiq(hFrame, 'COMPRA'));
+  if (hFrame.length) h += `<div class="hsum" style="margin-top:10px">Hedges vinculados ao frame (sem fixação específica):</div><div class="resumo">${hFrame.map(x => linhaDB(x) + origemTxt(x)).join('')}</div>`;
+  totHed = Math.min(totFix, totHed + hfv);
+  const sem = Math.max(0, totFix - totHed);
+  return `<div class="hist"><div class="hsum">Fixado <b>${fmt(totFix)} t</b> · com hedge <b class="ok">${fmt(totHed)} t</b> · sem hedge <b class="${sem > 0.5 ? 'no' : 'ok'}">${fmt(sem)} t</b></div>${h}</div>`;
+}
+function sojaHistHTML(f) {
+  const p = PROD[f.PRODUTO] ? f.PRODUTO : 'OLEO';
+  const sbs = S.db.lancamentos.filter(l => l.TIPO === 'COMPRA_SOJA' && (l['FRAME_' + p] === f.ID || (!l.FRAME_OLEO && !l.FRAME_FARELO && l.VINCULO === f.ID)));
+  if (!sbs.length) return `<div class="hist"><div class="hsum">Nenhuma compra de soja destinada a este frame. Na compra de soja, use "Destinar a frame".</div></div>`;
+  let tot = 0, h = '';
+  sbs.forEach(l => {
+    const dv = l['FRAME_' + p] === f.ID ? num(l['VOL_FRAME_' + p]) : num(l.VOL_SOJA_T) * (num(l['REND_' + p]) || rendPad(p));
+    tot += dv;
+    const k = l.ID + '|SOJA', on = S.fxOpen[k], hs = hedgesDe(l.ID, null, p);
+    h += `<button class="hit ${on ? 'on' : ''}" onclick="togFxo('${escA(k)}')"><span class="idt">${esc(l.ID)}</span><span>${esc(l.DATA || '')} · ${esc(l.CLIENTE || '')}</span><span class="n">${fmt(dv)} t de ${PROD[p].nome.toLowerCase()}</span><span class="hg ${hs.length ? 'ok' : 'no'}">${hs.length ? '🛡️ ' + hs.length + ' hedge' + (hs.length > 1 ? 's' : '') : 'sem hedge'}</span></button>`;
+    if (on) h += `<div class="hdet"><div class="muted">${fmt(num(l.VOL_SOJA_T))} t de soja @ R$ ${fmtP(num(l.PRECO_RS))}/sc · ${esc(l.CAIXINHA)}${l.REND_OLEO ? ' · rend. ' + fmtPct(num(l['REND_' + p])) + '%' : ''}</div>` +
+      (hs.length ? `<div class="resumo">${hs.map(x => linhaDB(x) + origemTxt(x)).join('')}</div>` : `<div class="muted">Nenhum hedge de ${PROD[p].nome.toLowerCase()} nesta SB.</div>`) + `</div>`;
+  });
+  return `<div class="hist"><div class="hsum">Soja destinada: <b>${fmt(tot)} t de ${PROD[p].nome.toLowerCase()}</b> em ${sbs.length} SB</div>${h}</div>`;
+}
+function lancarHedgeFix(frameId, comp, fxId, vol) {
+  const f = frameById(frameId); if (!f) return;
+  S.op = 'HD'; S.editFrame = null; S.voltarFX = null; S.retFrame = frameId;
+  S.seg = segPadrao(PROD[f.PRODUTO] ? f.PRODUTO : 'OLEO'); S.seg.perna = comp; S.seg.dir = 'COMPRA';
+  S.pre = { cx: f.CAIXINHA, vol: String(vol).replace('.', ','), vinc: fxId };
+  $('opForm').innerHTML = ''; showTab('lanc'); renderLancar();
 }
 function frameLinhaHTML(x) {
   const f = x.f, p = PROD[f.PRODUTO] ? f.PRODUTO : 'OLEO', vol = x.vol;
